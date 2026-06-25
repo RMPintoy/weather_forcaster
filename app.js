@@ -2,9 +2,10 @@ const { useEffect, useRef, useState } = React;
 const h = React.createElement;
 
 const WEATHER_COLOR_MAP = {
-  clear: ['#89d4ff', '#2f80ed'],
-  cloudy: ['#94a6b8', '#556476'],
-  rain: ['#69a8ff', '#355c9a'],
+  clear: ['#6faed8', '#3f78b8'],
+  cloudy: ['#8ea6bf', '#5b7188'],
+  rain: ['#244a86', '#102743'],
+  windy: ['#68b7ff', '#2d6fb9'],
   snow: ['#d9edff', '#7a92b8'],
   storm: ['#f7b267', '#5c4d7d'],
 };
@@ -15,6 +16,8 @@ const WEATHER_ICONS = {
   windy: 'windy.png',
   cloudy: 'cloudy.png',
 };
+
+const HOURS_PER_PAGE = 6;
 
 function formatPlaceLabel(place) {
   return [place.name, place.admin1, place.country].filter(Boolean).join(', ');
@@ -28,14 +31,56 @@ function hasCoordinates(place) {
   return Number.isFinite(place?.latitude) && Number.isFinite(place?.longitude);
 }
 
-function getWeatherTheme(code) {
+function getWeatherTheme(code, windSpeed = 0) {
+  if (windSpeed >= 28) return WEATHER_COLOR_MAP.windy;
   if (code >= 95) return WEATHER_COLOR_MAP.storm;
   if (code >= 71 && code <= 77) return WEATHER_COLOR_MAP.snow;
   if (code >= 51 && code <= 67) return WEATHER_COLOR_MAP.rain;
   if (code >= 80 && code <= 82) return WEATHER_COLOR_MAP.rain;
-  if (code === 0 || code === 1 || code === 2 || code === 3) return WEATHER_COLOR_MAP.clear;
+  if (code === 0 || code === 1) return WEATHER_COLOR_MAP.clear;
+  if (code === 2 || code === 3) return WEATHER_COLOR_MAP.cloudy;
   if (code >= 45 && code <= 48) return WEATHER_COLOR_MAP.cloudy;
   return WEATHER_COLOR_MAP.cloudy;
+}
+
+function getWeatherBackground(code, windSpeed = 0) {
+  if (windSpeed >= 28) {
+    return `
+      radial-gradient(circle at 18% 20%, rgba(150, 220, 255, 0.42), transparent 26%),
+      radial-gradient(circle at 82% 22%, rgba(104, 183, 255, 0.24), transparent 22%),
+      linear-gradient(145deg, #7dc9ff 0%, #4d97e3 48%, #24548a 100%)
+    `;
+  }
+
+  if (code >= 95) {
+    return `
+      radial-gradient(circle at 20% 18%, rgba(247, 178, 103, 0.24), transparent 24%),
+      radial-gradient(circle at 78% 20%, rgba(255, 255, 255, 0.08), transparent 16%),
+      linear-gradient(145deg, #4f436c 0%, #2b2743 48%, #171b2f 100%)
+    `;
+  }
+
+  if ((code >= 51 && code <= 67) || (code >= 80 && code <= 82)) {
+    return `
+      radial-gradient(circle at 14% 18%, rgba(80, 140, 222, 0.22), transparent 24%),
+      radial-gradient(circle at 84% 22%, rgba(255, 255, 255, 0.06), transparent 18%),
+      linear-gradient(145deg, #1d4172 0%, #153055 46%, #0b1a31 100%)
+    `;
+  }
+
+  if (code === 0 || code === 1) {
+    return `
+      radial-gradient(circle at 16% 16%, rgba(255, 255, 255, 0.18), transparent 18%),
+      radial-gradient(circle at 82% 18%, rgba(111, 174, 216, 0.2), transparent 22%),
+      linear-gradient(145deg, #7aaecf 0%, #5e93bf 44%, #355f91 100%)
+    `;
+  }
+
+  return `
+    radial-gradient(circle at 14% 18%, rgba(214, 228, 245, 0.18), transparent 22%),
+    radial-gradient(circle at 84% 20%, rgba(120, 146, 176, 0.2), transparent 24%),
+    linear-gradient(145deg, #8ea4bc 0%, #6f849d 46%, #4f647d 100%)
+  `;
 }
 
 function getWeatherLabel(code) {
@@ -79,6 +124,7 @@ function formatDate(date, timeZone) {
 function formatHour(time, timeZone) {
   return new Intl.DateTimeFormat('en', {
     hour: 'numeric',
+    hour12: true,
     timeZone,
   }).format(new Date(time));
 }
@@ -90,19 +136,42 @@ function formatDay(time, timeZone) {
   }).format(new Date(time));
 }
 
+function formatDayLong(time, timeZone) {
+  return new Intl.DateTimeFormat('en', {
+    weekday: 'long',
+    month: 'short',
+    day: 'numeric',
+    timeZone,
+  }).format(new Date(time));
+}
+
 function App() {
   const [weather, setWeather] = useState(null);
-  const [location, setLocation] = useState({ name: 'Your city', country: 'loading...' });
+  const [location, setLocation] = useState({ name: 'Choose a location', country: 'Search or use current location' });
   const [search, setSearch] = useState('');
   const [citySuggestions, setCitySuggestions] = useState([]);
-  const [status, setStatus] = useState('Finding your location...');
+  const [status, setStatus] = useState('Search for a city or choose to use your current location.');
   const [clock, setClock] = useState(new Date());
+  const [hourlyPage, setHourlyPage] = useState(0);
+  const [selectedDayIndex, setSelectedDayIndex] = useState(0);
   const requestIdRef = useRef(0);
 
   useEffect(() => {
     const timer = window.setInterval(() => setClock(new Date()), 1000);
     return () => window.clearInterval(timer);
   }, []);
+
+  useEffect(() => {
+    if (!weather) return;
+
+    const [themeStart, themeEnd] = getWeatherTheme(weather.current.weatherCode, weather.current.wind);
+    document.documentElement.style.setProperty('--theme-start', themeStart);
+    document.documentElement.style.setProperty('--theme-end', themeEnd);
+    document.documentElement.style.setProperty('--card-tint-strong', `${themeStart}cc`);
+    document.documentElement.style.setProperty('--card-tint-soft', `${themeEnd}b3`);
+    document.documentElement.style.setProperty('--card-border', 'rgba(255, 255, 255, 0.18)');
+    document.body.style.background = getWeatherBackground(weather.current.weatherCode, weather.current.wind);
+  }, [weather]);
 
   function updateLocationFromPlace(place, fallbackName = 'Your city', fallbackCountry = 'Current location') {
     return {
@@ -111,63 +180,80 @@ function App() {
     };
   }
 
-  async function fetchIpLocation() {
-    const response = await fetch('https://ipwho.is/');
-    if (!response.ok) {
-      throw new Error(`IP location request failed with ${response.status}`);
-    }
-
-    const data = await response.json();
-    if (!data.success || typeof data.latitude !== 'number' || typeof data.longitude !== 'number') {
-      throw new Error('IP location lookup returned invalid coordinates.');
-    }
-
-    return {
-      latitude: data.latitude,
-      longitude: data.longitude,
-      name: data.city || 'Your city',
-      country: data.country || 'Current location',
-    };
-  }
-
-  async function fetchTimeZoneLocation() {
-    const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
-    const guessedCity = timeZone.split('/').pop()?.replace(/_/g, ' ');
-    if (!guessedCity) {
-      throw new Error('No timezone city available for fallback lookup.');
-    }
-
-    const response = await fetch(
-      `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(guessedCity)}&count=1&language=en&format=json`
-    );
-    if (!response.ok) {
-      throw new Error(`Timezone lookup failed with ${response.status}`);
-    }
-
-    const data = await response.json();
-    const place = data.results?.[0];
-    if (!place) {
-      throw new Error('Timezone lookup did not return a place.');
-    }
-
-    return {
-      latitude: place.latitude,
-      longitude: place.longitude,
-      name: place.name || guessedCity,
-      country: place.country || 'Current location',
-    };
-  }
-
-  async function fetchFallbackLocation() {
+  async function resolveLocationName(lat, lon, fallbackName, fallbackCountry) {
     try {
-      return await fetchIpLocation();
-    } catch (ipError) {
-      console.warn('IP location unavailable:', ipError);
-      return fetchTimeZoneLocation();
+      const geocodeRes = await fetch(
+        `https://geocoding-api.open-meteo.com/v1/reverse?latitude=${lat}&longitude=${lon}&language=en&count=1&format=json`
+      );
+      if (geocodeRes.ok) {
+        const geocode = await geocodeRes.json();
+        const place = geocode.results?.[0];
+        if (place?.name || place?.country) {
+          return updateLocationFromPlace(place, fallbackName, fallbackCountry);
+        }
+      }
+    } catch (geocodeError) {
+      console.warn('Open-Meteo location name lookup unavailable:', geocodeError);
     }
+
+    try {
+      const reverseRes = await fetch(
+        `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lon}&zoom=10&accept-language=en`
+      );
+      if (reverseRes.ok) {
+        const reverseData = await reverseRes.json();
+        const address = reverseData.address || {};
+        const placeName = address.city || address.town || address.village || address.municipality || address.county;
+        const countryName = address.country;
+        if (placeName || countryName) {
+          return updateLocationFromPlace({ name: placeName, country: countryName }, fallbackName, fallbackCountry);
+        }
+      }
+    } catch (reverseError) {
+      console.warn('Fallback location name lookup unavailable:', reverseError);
+    }
+
+    return updateLocationFromPlace(null, fallbackName, fallbackCountry);
   }
 
-  async function fetchWeather(lat, lon, fallbackName = 'Your city', fallbackCountry = 'Current location', preferredLocation = null) {
+  function buildHourlyByDay(forecast) {
+    const groupedByDay = new Map();
+
+    forecast.hourly.time.forEach((time, index) => {
+      const dayKey = time.slice(0, 10);
+      const hourLabel = new Date(time).getHours();
+      const currentGroup = groupedByDay.get(dayKey) || [];
+
+      currentGroup.push({
+        time,
+        hour: hourLabel,
+        temp: forecast.hourly.temperature_2m[index],
+        weatherCode: forecast.hourly.weather_code[index],
+        precip: forecast.hourly.precipitation_probability[index],
+      });
+
+      groupedByDay.set(dayKey, currentGroup);
+    });
+
+    return forecast.daily.time.slice(0, 7).map((dayTime) => {
+      const dayEntries = groupedByDay.get(dayTime) || [];
+      return {
+        dayKey: dayTime,
+        hours: Array.from({ length: 24 }, (_, hour) => {
+          const matchingHour = dayEntries.find((entry) => entry.hour === hour);
+          return matchingHour || {
+            time: `${dayTime}T${String(hour).padStart(2, '0')}:00`,
+            hour,
+            temp: null,
+            weatherCode: null,
+            precip: null,
+          };
+        }),
+      };
+    });
+  }
+
+  async function fetchWeather(lat, lon, fallbackName = 'Your city', fallbackCountry = 'Current location', preferredLocation = null, shouldResolveLocation = false) {
     const requestId = ++requestIdRef.current;
     setStatus('Loading weather data...');
 
@@ -181,13 +267,7 @@ function App() {
 
       const forecast = await weatherRes.json();
       const current = forecast.current;
-      const hourly = forecast.hourly.time.slice(0, 8).map((time, index) => ({
-        time,
-        temp: forecast.hourly.temperature_2m[index],
-        weatherCode: forecast.hourly.weather_code[index],
-        precip: forecast.hourly.precipitation_probability[index],
-      }));
-
+      const hourlyByDay = buildHourlyByDay(forecast);
       const daily = forecast.daily.time.slice(0, 7).map((time, index) => ({
         time,
         weatherCode: forecast.daily.weather_code[index],
@@ -201,18 +281,8 @@ function App() {
 
       let resolvedLocation = updateLocationFromPlace(preferredLocation, fallbackName, fallbackCountry);
 
-      if (!preferredLocation) {
-        try {
-          const geocodeRes = await fetch(
-            `https://geocoding-api.open-meteo.com/v1/reverse?latitude=${lat}&longitude=${lon}&language=en&count=1`
-          );
-          if (geocodeRes.ok) {
-            const geocode = await geocodeRes.json();
-            resolvedLocation = updateLocationFromPlace(geocode.results?.[0], fallbackName, fallbackCountry);
-          }
-        } catch (geocodeError) {
-          console.warn('Location lookup unavailable:', geocodeError);
-        }
+      if (shouldResolveLocation && !preferredLocation) {
+        resolvedLocation = await resolveLocationName(lat, lon, fallbackName, fallbackCountry);
       }
 
       if (requestIdRef.current !== requestId) return;
@@ -225,12 +295,14 @@ function App() {
           wind: current.wind_speed_10m,
           weatherCode: current.weather_code,
         },
-        hourly,
+        hourlyByDay,
         daily,
         weeklyAverage,
         weeklyRain,
         timeZone: forecast.timezone,
       });
+      setHourlyPage(0);
+      setSelectedDayIndex(0);
       setLocation(resolvedLocation);
       setStatus('Live weather is ready.');
     } catch (error) {
@@ -240,48 +312,21 @@ function App() {
     }
   }
 
-  useEffect(() => {
-    async function loadCurrentWeather() {
-      if (navigator.geolocation) {
-        navigator.geolocation.getCurrentPosition(
-          (position) => fetchWeather(position.coords.latitude, position.coords.longitude),
-          async () => {
-            try {
-              const fallbackLocation = await fetchFallbackLocation();
-              fetchWeather(
-                fallbackLocation.latitude,
-                fallbackLocation.longitude,
-                fallbackLocation.name,
-                fallbackLocation.country,
-                fallbackLocation
-              );
-            } catch (error) {
-              console.error(error);
-              setStatus('Unable to detect your location. Search for a city to get started.');
-            }
-          },
-          { enableHighAccuracy: true, timeout: 10000, maximumAge: 300000 }
-        );
-        return;
-      }
-
-      try {
-        const fallbackLocation = await fetchFallbackLocation();
-        fetchWeather(
-          fallbackLocation.latitude,
-          fallbackLocation.longitude,
-          fallbackLocation.name,
-          fallbackLocation.country,
-          fallbackLocation
-        );
-      } catch (error) {
-        console.error(error);
-        setStatus('Unable to detect your location. Search for a city to get started.');
-      }
+  function handleUseCurrentLocation() {
+    if (!navigator.geolocation) {
+      setStatus('Current location is unavailable in this browser. Search for a city instead.');
+      return;
     }
 
-    loadCurrentWeather();
-  }, []);
+    setStatus('Requesting your location...');
+    navigator.geolocation.getCurrentPosition(
+      (position) => fetchWeather(position.coords.latitude, position.coords.longitude, 'Current location', 'Your area', null, true),
+      () => {
+        setStatus('Location permission was skipped. Search for a city to get started.');
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 300000 }
+    );
+  }
 
   async function fetchSuggestions(query) {
     const trimmedQuery = query.trim();
@@ -394,15 +439,23 @@ function App() {
     fetchSuggestions(value);
   }
 
+  function handlePreviousHours() {
+    setHourlyPage((currentPage) => Math.max(currentPage - 1, 0));
+  }
+
+  function handleNextHours(maxPage) {
+    setHourlyPage((currentPage) => Math.min(currentPage + 1, maxPage));
+  }
+
   if (!weather) {
     return h(
       'div',
       { className: 'app-shell' },
       h('div', { className: 'topbar' },
         h('div', { className: 'brand' },
-          h('span', { className: 'brand__mark' }, 'S'),
+          h('img', { className: 'brand__logo', src: 'istheskybluetoday_logo.png', alt: 'istheSKYBLUEtoday logo' }),
           h('div', null,
-            h('p', { className: 'brand__name' }, 'SkyCast'),
+            h('p', { className: 'brand__name' }, 'istheSKYBLUEtoday'),
             h('p', { className: 'brand__tag' }, 'Modern local weather')
           )
         )
@@ -410,23 +463,33 @@ function App() {
       h('section', { className: 'hero hero--loading' },
         h('div', { className: 'hero__content' },
           h('p', { className: 'eyebrow' }, 'Live Forecast'),
-          h('h1', null, 'Weather that feels clear, calm, and useful'),
-          h('p', { className: 'hero__description' }, status)
+          h('h1', null, `${location.name}`),
+          h('p', { className: 'hero__description' }, `${location.country}. ${status}`)
         ),
-        h('div', { className: 'hero__aside hero__aside--loading' },
-          h('div', { className: 'pulse-dot' }),
-          h('span', null, 'Preparing your forecast')
+        h('div', { className: 'search-panel' },
+          h('div', { className: 'search-panel__header' },
+            h('span', { className: 'search-panel__title' }, 'Get started'),
+            h('span', { className: 'search-panel__hint' }, 'Privacy first')
+          ),
+          h('div', { className: 'search-controls' },
+            h('button', { className: 'search-button', type: 'button', onClick: handleUseCurrentLocation }, 'Use My Location')
+          ),
+          h('p', { className: 'search-panel__help' }, 'Location is only used after you choose this button.')
         )
       )
     );
   }
 
-  const theme = getWeatherTheme(weather.current.weatherCode);
+  const theme = getWeatherTheme(weather.current.weatherCode, weather.current.wind);
   const weatherLabel = getWeatherLabel(weather.current.weatherCode);
   const primaryDay = weather.daily[0];
-  const hourlyPreview = weather.hourly.slice(0, 6);
   const todayNarrative = `Feels like ${Math.round(weather.current.feelsLike)}°C with ${weather.current.humidity}% humidity and ${Math.round(weather.current.wind)} km/h winds.`;
   const canSearch = !!search.trim();
+  const selectedDay = weather.daily[selectedDayIndex] || weather.daily[0];
+  const selectedHourlyDay = weather.hourlyByDay[selectedDayIndex] || weather.hourlyByDay[0];
+  const maxHourlyPage = Math.max(Math.ceil(selectedHourlyDay.hours.length / HOURS_PER_PAGE) - 1, 0);
+  const visibleHourly = selectedHourlyDay.hours.slice(hourlyPage * HOURS_PER_PAGE, (hourlyPage + 1) * HOURS_PER_PAGE);
+  const isTodaySelected = selectedDayIndex === 0;
 
   return h(
     'div',
@@ -439,14 +502,13 @@ function App() {
     },
     h('div', { className: 'topbar' },
       h('div', { className: 'brand' },
-        h('span', { className: 'brand__mark' }, 'S'),
+        h('img', { className: 'brand__logo', src: 'istheskybluetoday_logo.png', alt: 'istheSKYBLUEtoday logo' }),
         h('div', null,
-          h('p', { className: 'brand__name' }, 'SkyCast'),
+          h('p', { className: 'brand__name' }, 'istheSKYBLUEtoday'),
           h('p', { className: 'brand__tag' }, 'Designed for everyday checking')
         )
       ),
       h('div', { className: 'topbar__status' },
-        h('span', { className: 'live-pill' }, 'Live'),
         h('span', null, status)
       )
     ),
@@ -477,9 +539,10 @@ function App() {
               placeholder: 'Search city, region, or province',
             })
           ),
-          h('button', { className: 'search-button', type: 'button', onClick: handleSearch, disabled: !canSearch }, 'View Weather')
+          h('button', { className: 'search-button', type: 'button', onClick: handleSearch, disabled: !canSearch }, 'View Weather'),
+          h('button', { className: 'search-button search-button--secondary', type: 'button', onClick: handleUseCurrentLocation }, 'Use My Location')
         ),
-        h('p', { className: 'search-panel__help' }, 'Type a city name and search to load weather from the API.')
+        h('p', { className: 'search-panel__help' }, 'Type a city name to search, or choose your current location only when you want to share it.')
       )
     ),
     h('section', { className: 'overview-grid' },
@@ -518,32 +581,71 @@ function App() {
     ),
     h('section', { className: 'forecast-section forecast-section--hourly' },
       h('div', { className: 'section-title' },
-        h('h3', null, 'Hourly forecast'),
-        h('p', null, 'Your next 6 hours at a glance')
+        h('div', null,
+          h('h3', null, 'Hourly forecast'),
+          h('p', null, isTodaySelected ? `Showing today's hourly weather for ${formatDayLong(selectedDay.time, weather.timeZone)}` : `Showing selected day hourly weather for ${formatDayLong(selectedDay.time, weather.timeZone)}`)
+        )
       ),
-      h('div', { className: 'hourly-strip' },
-        hourlyPreview.map((item) =>
-          h('article', { key: item.time, className: 'forecast-card' },
-            h('p', { className: 'forecast-card__time' }, formatHour(item.time, weather.timeZone)),
-            h('img', { src: getWeatherIcon(item.weatherCode), alt: getWeatherLabel(item.weatherCode) }),
-            h('strong', null, `${Math.round(item.temp)}°C`),
-            h('span', null, `${item.precip}% rain chance`)
+      h('div', { className: 'hourly-carousel' },
+        h('button', {
+          className: 'hourly-carousel__arrow hourly-carousel__arrow--left',
+          type: 'button',
+          onClick: handlePreviousHours,
+          disabled: hourlyPage === 0,
+          'aria-label': 'Previous hourly forecast'
+        }, '<'),
+        h('div', { className: 'cards-grid cards-grid--hourly' },
+          visibleHourly.map((item, index) =>
+            h('article', { key: item.time || index, className: 'forecast-card' },
+              h('p', { className: 'forecast-card__time' }, formatHour(item.time, weather.timeZone)),
+              item.weatherCode === null
+                ? h('div', { className: 'forecast-card__empty' }, 'No data')
+                : h('img', { src: getWeatherIcon(item.weatherCode), alt: getWeatherLabel(item.weatherCode) }),
+              h('strong', null, item.temp === null ? '--' : `${Math.round(item.temp)}°C`),
+              h('span', null, item.precip === null ? 'No data available' : `${item.precip}% rain chance`)
+            )
           )
+        ),
+        h('button', {
+          className: 'hourly-carousel__arrow hourly-carousel__arrow--right',
+          type: 'button',
+          onClick: () => handleNextHours(maxHourlyPage),
+          disabled: hourlyPage === maxHourlyPage,
+          'aria-label': 'Next hourly forecast'
+        }, '>')
+      ),
+      h('div', { className: 'hourly-carousel__dots' },
+        Array.from({ length: maxHourlyPage + 1 }, (_, index) =>
+          h('button', {
+            key: index,
+            className: `hourly-carousel__dot${index === hourlyPage ? ' hourly-carousel__dot--active' : ''}`,
+            type: 'button',
+            onClick: () => setHourlyPage(index),
+            'aria-label': `Show hourly forecast slide ${index + 1}`,
+          })
         )
       )
     ),
     h('section', { className: 'forecast-section' },
       h('div', { className: 'section-title' },
         h('h3', null, 'Daily forecast'),
-        h('p', null, 'Easy week planning')
+        h('p', null, 'Click a day to inspect its forecast')
       ),
       h('div', { className: 'cards-grid' },
-        weather.daily.map((item) =>
-          h('article', { key: item.time, className: 'forecast-card' },
-            h('p', { className: 'forecast-card__time' }, formatDay(item.time, weather.timeZone)),
-            h('img', { src: getWeatherIcon(item.weatherCode), alt: getWeatherLabel(item.weatherCode) }),
-            h('strong', null, `${Math.round(item.max)}° / ${Math.round(item.min)}°`),
-            h('span', null, `${item.precip}% rain chance`)
+        weather.daily.map((item, index) =>
+          h('button', {
+            key: item.time,
+            className: `forecast-card forecast-card--button${index === selectedDayIndex ? ' forecast-card--active' : ''}`,
+            type: 'button',
+            onClick: () => {
+              setSelectedDayIndex(index);
+              setHourlyPage(0);
+            },
+          },
+          h('p', { className: 'forecast-card__time' }, formatDay(item.time, weather.timeZone)),
+          h('img', { src: getWeatherIcon(item.weatherCode), alt: getWeatherLabel(item.weatherCode) }),
+          h('strong', null, `${Math.round(item.max)}° / ${Math.round(item.min)}°`),
+          h('span', null, `${item.precip}% rain chance`)
           )
         )
       )

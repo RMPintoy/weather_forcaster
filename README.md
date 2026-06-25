@@ -1,4 +1,4 @@
-# SkyCast Weather App
+# istheSKYBLUEtoday Weather App
 
 A simple React weather website that:
 - uses the browser geolocation API for the current location
